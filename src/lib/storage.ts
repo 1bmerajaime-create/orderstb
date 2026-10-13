@@ -1,5 +1,9 @@
 import type { AppData, Event } from '../types';
-import { migrateCatalog, resolveLine } from './productSizes';
+import {
+  consolidateCafeDuplicates,
+  migrateCatalog,
+  resolveLine,
+} from './productSizes';
 import { seedData } from './seed';
 
 const STORAGE_KEY = 'tropic-boost-ops-v3';
@@ -88,7 +92,7 @@ export function normalizeData(data: AppData): AppData {
   for (const o of orders) {
     orderCounter[o.eventId] = Math.max(orderCounter[o.eventId] || 0, o.number);
   }
-  return {
+  return consolidateCafeDuplicates({
     ...data,
     events,
     orders,
@@ -98,7 +102,7 @@ export function normalizeData(data: AppData): AppData {
     products: catalog.products,
     materials: catalog.materials,
     promotions: data.promotions || [],
-  };
+  });
 }
 
 export function loadData(): AppData {

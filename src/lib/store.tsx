@@ -42,7 +42,12 @@ import {
 import { cloudLogin, cloudLogout, isCloudEnabled } from './firebase';
 import { isAuthenticated, loadData, saveData, setAuthenticated } from './storage';
 import { PASSWORD } from './seed';
-import { migrateCatalog, UNIT_SIZE, isSupportedBowlSize } from './productSizes';
+import {
+  consolidateCafeDuplicates,
+  migrateCatalog,
+  UNIT_SIZE,
+  isSupportedBowlSize,
+} from './productSizes';
 import {
   calcDiscount,
   calcSubtotal,
@@ -55,13 +60,13 @@ const SYNC_TIMEOUT_MS = 15000;
 
 function normalizeAppData(data: AppData): AppData {
   const catalog = migrateCatalog(data);
-  return {
+  return consolidateCafeDuplicates({
     ...data,
     recipes: catalog.recipes,
     sizes: catalog.sizes,
     products: catalog.products,
     materials: catalog.materials,
-  };
+  });
 }
 
 interface StoreContextValue {

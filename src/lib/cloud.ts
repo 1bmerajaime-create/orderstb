@@ -27,8 +27,11 @@ import {
   CANONICAL_SIMPLE_RECIPES,
   CANONICAL_SIZES,
   UNIT_SIZE,
+  consolidateCafeDuplicates,
   ensureCanonicalCatalog,
+  isCafeProductName,
   isSupportedBowlSize,
+  simpleProductNameKey,
 } from './productSizes';
 import { loadData, normalizeData } from './storage';
 
@@ -95,13 +98,29 @@ async function ensureMissingCanonicalOnly(): Promise<void> {
     })) as Product[],
   });
 
+  const existingRecipes = recipesSnap.docs.map((item) => ({
+    id: item.id,
+    ...item.data(),
+  })) as ProductRecipe[];
+  const existingNameKeys = new Set(
+    existingRecipes.map((recipe) => simpleProductNameKey(recipe.name)),
+  );
+
   const batch = writeBatch(db);
   let writes = 0;
 
-  for (const recipe of [...CANONICAL_RECIPES, ...CANONICAL_SIMPLE_RECIPES]) {
+  for (const recipe of CANONICAL_RECIPES) {
     if (existingRecipeIds.has(recipe.id)) continue;
     batch.set(doc(db, COLLECTIONS.recipes, recipe.id), stripUndefined(recipe));
     writes += 1;
+  }
+  for (const recipe of CANONICAL_SIMPLE_RECIPES) {
+    if (existingRecipeIds.has(recipe.id)) continue;
+    // No recrear "Café" si ya existe "Cafe" (u otro alias).
+    if (existingNameKeys.has(simpleProductNameKey(recipe.name))) continue;
+    batch.set(doc(db, COLLECTIONS.recipes, recipe.id), stripUndefined(recipe));
+    writes += 1;
+    existingNameKeys.add(simpleProductNameKey(recipe.name));
   }
   for (const size of [...CANONICAL_SIZES, UNIT_SIZE]) {
     if (existingSizeIds.has(size.id)) continue;
@@ -123,8 +142,10 @@ async function ensureMissingCanonicalOnly(): Promise<void> {
       .filter((size) => isSupportedBowlSize(size as BowlSize))
       .map((size) => size.id),
   );
+  const keptRecipeIds = new Set(catalog.recipes.map((recipe) => recipe.id));
   for (const product of catalog.products) {
     if (existingProductIds.has(product.id)) continue;
+    if (!keptRecipeIds.has(product.recipeId)) continue;
     batch.set(
       doc(db, COLLECTIONS.products, product.id),
       stripUndefined(product),
@@ -141,6 +162,121 @@ async function ensureMissingCanonicalOnly(): Promise<void> {
   if (writes > 0) await batch.commit();
 }
 
+/**
+ * Une cafés duplicados en Firestore: pedidos → línea con imagen, borra el resto.
+ */
+async function consolidateCafeInCloud(): Promise<void> {
+  const db = getDb();
+  const [recipesSnap, productsSnap, sizesSnap, ordersSnap, eventsSnap, materialsSnap, promotionsSnap, countersSnap] =
+    await Promise.all([
+      getDocs(collection(db, COLLECTIONS.recipes)),
+      getDocs(collection(db, COLLECTIONS.products)),
+      getDocs(collection(db, COLLECTIONS.sizes)),
+      getDocs(collection(db, COLLECTIONS.orders)),
+      getDocs(collection(db, COLLECTIONS.events)),
+      getDocs(collection(db, COLLECTIONS.materials)),
+      getDocs(collection(db, COLLECTIONS.promotions)),
+      getDocs(collection(db, COLLECTIONS.counters)),
+    ]);
+
+  const before: AppData = {
+    events: docsToList<Event>(eventsSnap.docs),
+    recipes: docsToList<ProductRecipe>(recipesSnap.docs),
+    sizes: docsToList<BowlSize>(sizesSnap.docs),
+    products: docsToList<Product>(productsSnap.docs),
+    materials: docsToList<Material>(materialsSnap.docs),
+    promotions: docsToList<Promotion>(promotionsSnap.docs),
+    orders: docsToList<Order>(ordersSnap.docs),
+    orderCounter: Object.fromEntries(
+      countersSnap.docs.map((item) => [
+        item.id,
+        Number(item.data().value) || 0,
+      ]),
+    ),
+  };
+
+  const cafeCount = before.recipes.filter((r) =>
+    isCafeProductName(r.name),
+  ).length;
+  if (cafeCount === 0) return;
+
+  const after = consolidateCafeDuplicates(before);
+  const keeperIds = new Set(
+    after.recipes.filter((r) => isCafeProductName(r.name)).map((r) => r.id),
+  );
+  if (keeperIds.size !== 1) return;
+
+  const beforeRecipeIds = new Set(before.recipes.map((r) => r.id));
+  const afterRecipeIds = new Set(after.recipes.map((r) => r.id));
+  const beforeProductIds = new Set(before.products.map((p) => p.id));
+  const afterProductIds = new Set(after.products.map((p) => p.id));
+
+  const removedRecipes = [...beforeRecipeIds].filter(
+    (id) => !afterRecipeIds.has(id),
+  );
+  const removedProducts = [...beforeProductIds].filter(
+    (id) => !afterProductIds.has(id),
+  );
+  const changedOrders = after.orders.filter((order) => {
+    const prev = before.orders.find((item) => item.id === order.id);
+    if (!prev) return false;
+    return JSON.stringify(prev.lines) !== JSON.stringify(order.lines);
+  });
+
+  if (
+    removedRecipes.length === 0 &&
+    removedProducts.length === 0 &&
+    changedOrders.length === 0
+  ) {
+    return;
+  }
+
+  // Firestore: máximo ~500 ops por batch
+  type BatchOp = (b: ReturnType<typeof writeBatch>) => void;
+  const chunks: BatchOp[][] = [[]];
+  const pushOp = (fn: BatchOp) => {
+    if (chunks[chunks.length - 1].length >= 450) chunks.push([]);
+    chunks[chunks.length - 1].push(fn);
+  };
+
+  for (const order of changedOrders) {
+    pushOp((b) =>
+      b.set(doc(db, COLLECTIONS.orders, order.id), stripUndefined(order)),
+    );
+  }
+  for (const id of removedProducts) {
+    pushOp((b) => b.delete(doc(db, COLLECTIONS.products, id)));
+  }
+  for (const id of removedRecipes) {
+    pushOp((b) => b.delete(doc(db, COLLECTIONS.recipes, id)));
+  }
+  const keeperLine = after.products.find((p) => keeperIds.has(p.recipeId));
+  if (keeperLine) {
+    pushOp((b) =>
+      b.set(
+        doc(db, COLLECTIONS.products, keeperLine.id),
+        stripUndefined(keeperLine),
+      ),
+    );
+  }
+  const keeperRecipe = after.recipes.find((r) => keeperIds.has(r.id));
+  if (keeperRecipe) {
+    pushOp((b) =>
+      b.set(
+        doc(db, COLLECTIONS.recipes, keeperRecipe.id),
+        stripUndefined(keeperRecipe),
+      ),
+    );
+  }
+
+  for (const chunk of chunks) {
+    if (chunk.length === 0) continue;
+    const b = writeBatch(db);
+    for (const fn of chunk) fn(b);
+    await b.commit();
+  }
+}
+
 export async function ensureSeeded(): Promise<void> {
   const db = getDb();
   const empty =
@@ -149,6 +285,7 @@ export async function ensureSeeded(): Promise<void> {
     (await collectionEmpty(COLLECTIONS.orders));
 
   if (!empty) {
+    await consolidateCafeInCloud();
     await ensureMissingCanonicalOnly();
     return;
   }

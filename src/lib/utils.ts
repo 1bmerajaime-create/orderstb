@@ -9,7 +9,7 @@ import type {
   Product,
   Promotion,
 } from '../types';
-import { isSimpleRecipe } from './productSizes';
+import { isCafeProductName, isSimpleRecipe } from './productSizes';
 
 export function uid(prefix = 'id'): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
@@ -311,11 +311,25 @@ export function eventKPIs(data: AppData, eventId: string) {
   };
 }
 
-function isDrinkOrderLine(line: OrderLine, data: AppData): boolean {
+function recipeForOrderLine(
+  line: OrderLine,
+  data: AppData,
+): AppData['recipes'][number] | undefined {
   const catalog = data.products.find((p) => p.id === line.productId);
-  const recipe =
+  return (
     (catalog && data.recipes.find((r) => r.id === catalog.recipeId)) ||
-    data.recipes.find((r) => r.id === line.productId);
+    data.recipes.find((r) => r.id === line.productId)
+  );
+}
+
+function isCafeOrderLine(line: OrderLine, data: AppData): boolean {
+  if (isCafeProductName(line.productName || '')) return true;
+  const recipe = recipeForOrderLine(line, data);
+  return Boolean(recipe && isCafeProductName(recipe.name));
+}
+
+function isDrinkOrderLine(line: OrderLine, data: AppData): boolean {
+  const recipe = recipeForOrderLine(line, data);
   if (recipe) return isSimpleRecipe(recipe);
   if (typeof line.size === 'number' && line.size > 0) return false;
   const name = line.productName.trim().toLowerCase();
@@ -339,6 +353,18 @@ export function globalKPIs(data: AppData) {
   const totalOrders = linkedOrders.length;
   const revenue = round2(revenueOrders.reduce((s, o) => s + o.total, 0));
 
+  let bowlsSold = 0;
+  let drinksSold = 0;
+  let cafesSold = 0;
+  linkedOrders.forEach((order) => {
+    order.lines.forEach((line) => {
+      const qty = line.quantity || 0;
+      if (isCafeOrderLine(line, data)) cafesSold += qty;
+      else if (isDrinkOrderLine(line, data)) drinksSold += qty;
+      else bowlsSold += qty;
+    });
+  });
+
   const eventCosts = round2(
     data.events.reduce((s, e) => s + (e.cost || 0), 0),
   );
@@ -360,18 +386,43 @@ export function globalKPIs(data: AppData) {
     null;
 
   const ordersByEvent = [...data.events]
-    .map((e) => ({
-      id: e.id,
-      name: e.name || 'Sin nombre',
-      date: e.date,
-      endDate: e.endDate,
-      count: linkedOrders.filter((o) => o.eventId === e.id).length,
-    }))
-    .sort((a, b) => b.count - a.count || a.date.localeCompare(b.date));
+    .map((e) => {
+      const eventOrders = linkedOrders.filter((o) => o.eventId === e.id);
+      let bowls = 0;
+      let drinks = 0;
+      let cafes = 0;
+      eventOrders.forEach((order) => {
+        order.lines.forEach((line) => {
+          const qty = line.quantity || 0;
+          if (isCafeOrderLine(line, data)) cafes += qty;
+          else if (isDrinkOrderLine(line, data)) drinks += qty;
+          else bowls += qty;
+        });
+      });
+      return {
+        id: e.id,
+        name: e.name || 'Sin nombre',
+        date: e.date,
+        endDate: e.endDate,
+        count: eventOrders.length,
+        bowls,
+        drinks,
+        cafes,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.bowls - a.bowls ||
+        b.count - a.count ||
+        a.date.localeCompare(b.date),
+    );
 
   return {
     totalEvents,
     totalOrders,
+    bowlsSold,
+    drinksSold,
+    cafesSold,
     revenue,
     iva,
     eventCosts,

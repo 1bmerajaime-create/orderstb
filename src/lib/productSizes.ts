@@ -8,6 +8,7 @@ import type {
   BowlSize,
   Material,
   MaterialKind,
+  Order,
   Product,
   ProductRecipe,
   ResolvedProduct,
@@ -110,8 +111,21 @@ export const SIMPLE_PRODUCT_VARIANTS: Record<string, readonly string[]> = {
 export function variantsForSimpleProduct(
   productName: string,
 ): readonly string[] | null {
-  const key = productName.trim().toLowerCase();
+  const key = simpleProductNameKey(productName);
   return SIMPLE_PRODUCT_VARIANTS[key] || null;
+}
+
+/** Nombre de producto simple comparable (sin acentos / mayúsculas). */
+export function simpleProductNameKey(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '');
+}
+
+export function isCafeProductName(name: string): boolean {
+  return simpleProductNameKey(name) === 'cafe';
 }
 
 export function isSimpleRecipe(
@@ -343,15 +357,38 @@ export function ensureCanonicalCatalog(input: {
 
   for (const recipe of CANONICAL_SIMPLE_RECIPES) {
     const existing = recipes.get(recipe.id);
+    if (existing) {
+      recipes.set(recipe.id, {
+        ...recipe,
+        ingredients: [...(existing.ingredients ?? recipe.ingredients)],
+        imageUrl: existing.imageUrl || recipe.imageUrl,
+        unitPrice:
+          existing.unitPrice != null ? existing.unitPrice : recipe.unitPrice,
+        kind: 'simple',
+        name: existing.name || recipe.name,
+        description: existing.description ?? recipe.description,
+      });
+      continue;
+    }
+    // Si ya hay un producto con el mismo nombre (p. ej. "Cafe" vs "Café"),
+    // no crear el canónico duplicado.
+    const nameKey = simpleProductNameKey(recipe.name);
+    const alias = [...recipes.values()].find(
+      (item) => simpleProductNameKey(item.name) === nameKey,
+    );
+    if (alias) {
+      recipes.set(alias.id, {
+        ...alias,
+        kind: 'simple',
+        unitPrice:
+          alias.unitPrice != null ? alias.unitPrice : recipe.unitPrice,
+      });
+      continue;
+    }
     recipes.set(recipe.id, {
       ...recipe,
-      ingredients: [...(existing?.ingredients ?? recipe.ingredients)],
-      imageUrl: existing?.imageUrl || recipe.imageUrl,
-      unitPrice:
-        existing?.unitPrice != null ? existing.unitPrice : recipe.unitPrice,
+      ingredients: [...recipe.ingredients],
       kind: 'simple',
-      name: existing?.name || recipe.name,
-      description: existing?.description ?? recipe.description,
     });
   }
 
@@ -385,6 +422,7 @@ export function ensureCanonicalCatalog(input: {
   }
 
   for (const recipe of CANONICAL_SIMPLE_RECIPES) {
+    if (!recipes.has(recipe.id)) continue;
     const lineId = `${recipe.id}-ud`;
     if (!products.has(lineId)) {
       products.set(lineId, {
@@ -535,4 +573,126 @@ export function migrateCatalog(data: AppData): Pick<
   });
 
   return { ...catalog, materials };
+}
+
+function pickCafeKeeper(recipes: ProductRecipe[]): ProductRecipe | null {
+  const cafes = recipes.filter((recipe) => isCafeProductName(recipe.name));
+  if (cafes.length === 0) return null;
+  return (
+    cafes.find((recipe) => Boolean(recipe.imageUrl)) ||
+    cafes.find((recipe) => recipe.id !== 'prod-cafe') ||
+    cafes[0]
+  );
+}
+
+/**
+ * Deja una sola línea de café (prioriza la que tiene imagen) y reasigna
+ * pedidos que apuntaban a las demás.
+ */
+export function consolidateCafeDuplicates(data: AppData): AppData {
+  const keeper = pickCafeKeeper(data.recipes || []);
+  if (!keeper) return data;
+
+  const cafeRecipes = (data.recipes || []).filter((recipe) =>
+    isCafeProductName(recipe.name),
+  );
+  const duplicateRecipeIds = new Set(
+    cafeRecipes
+      .filter((recipe) => recipe.id !== keeper.id)
+      .map((recipe) => recipe.id),
+  );
+
+  let keeperLine = (data.products || []).find(
+    (product) => product.recipeId === keeper.id,
+  );
+  if (!keeperLine) {
+    keeperLine = {
+      id: `${keeper.id}-ud`,
+      recipeId: keeper.id,
+      sizeId: UNIT_SIZE.id,
+    };
+  }
+
+  const staleProductIds = new Set(
+    (data.products || [])
+      .filter(
+        (product) =>
+          product.id !== keeperLine!.id &&
+          (product.recipeId === keeper.id ||
+            duplicateRecipeIds.has(product.recipeId) ||
+            isCafeProductName(
+              (data.recipes || []).find((r) => r.id === product.recipeId)
+                ?.name || '',
+            )),
+      )
+      .map((product) => product.id),
+  );
+  // Pedidos antiguos del canónico aunque la receta ya no esté en catálogo
+  staleProductIds.add('prod-cafe-ud');
+  staleProductIds.delete(keeperLine.id);
+
+  const ordersNeedRemap = (data.orders || []).some((order) =>
+    order.lines.some(
+      (line) =>
+        line.productId !== keeperLine!.id &&
+        (staleProductIds.has(line.productId) ||
+          isCafeProductName(line.productName || '') ||
+          line.productId === 'prod-cafe' ||
+          duplicateRecipeIds.has(line.productId)),
+    ),
+  );
+
+  const hasDuplicateRecipes = duplicateRecipeIds.size > 0;
+  const hasExtraLines = staleProductIds.size > 0;
+  if (!hasDuplicateRecipes && !hasExtraLines && !ordersNeedRemap) {
+    return data;
+  }
+
+  const recipes = (data.recipes || [])
+    .filter((recipe) => !duplicateRecipeIds.has(recipe.id))
+    .map((recipe) =>
+      recipe.id === keeper.id
+        ? { ...recipe, kind: 'simple' as const, name: recipe.name || 'Cafe' }
+        : recipe,
+    );
+
+  const products = [
+    ...(data.products || []).filter(
+      (product) =>
+        product.id === keeperLine!.id ||
+        (!staleProductIds.has(product.id) &&
+          !duplicateRecipeIds.has(product.recipeId) &&
+          product.recipeId !== keeper.id),
+    ),
+    keeperLine,
+  ].filter(
+    (product, index, list) =>
+      list.findIndex((item) => item.id === product.id) === index,
+  );
+
+  const orders: Order[] = (data.orders || []).map((order) => {
+    let changed = false;
+    const lines = order.lines.map((line) => {
+      const pointsToCafe =
+        staleProductIds.has(line.productId) ||
+        isCafeProductName(line.productName || '') ||
+        line.productId === 'prod-cafe' ||
+        duplicateRecipeIds.has(line.productId);
+      if (!pointsToCafe || line.productId === keeperLine!.id) return line;
+      changed = true;
+      return {
+        ...line,
+        productId: keeperLine!.id,
+        productName: keeper.name || line.productName,
+      };
+    });
+    return changed ? { ...order, lines } : order;
+  });
+
+  return {
+    ...data,
+    recipes,
+    products,
+    orders,
+  };
 }

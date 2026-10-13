@@ -207,10 +207,13 @@ export function HomePage() {
             className="kpi kpi-clickable"
             onClick={() => setShowEventsBreakdown(true)}
           >
-            <div className="kpi-label">Eventos</div>
-            <div className="kpi-value">{homeKpis.totalEvents}</div>
+            <div className="kpi-label">Bowls</div>
+            <div className="kpi-value">{homeKpis.bowlsSold}</div>
             <div className="kpi-hint">
-              {homeKpis.totalOrders} pedidos · Toca para ver
+              {homeKpis.totalOrders}{' '}
+              {homeKpis.totalOrders === 1 ? 'pedido' : 'pedidos'} ·{' '}
+              {homeKpis.totalEvents}{' '}
+              {homeKpis.totalEvents === 1 ? 'evento' : 'eventos'}
             </div>
           </button>
         </div>
@@ -672,11 +675,11 @@ export function HomePage() {
 
       {showEventsBreakdown && (
         <Modal
-          title="Eventos"
-          subtitle={`${homeKpis.totalOrders} pedidos en total`}
+          title="Resumen por evento"
+          subtitle={`${homeKpis.bowlsSold} bowls · ${homeKpis.totalOrders} pedidos · ${homeKpis.totalEvents} eventos`}
           onClose={() => setShowEventsBreakdown(false)}
         >
-          <div className="breakdown-list">
+          <div className="breakdown-list event-breakdown-list">
             {homeKpis.ordersByEvent.length === 0 ? (
               <div className="empty" style={{ padding: "1rem 0" }}>
                 <strong>Sin eventos</strong>
@@ -687,31 +690,51 @@ export function HomePage() {
                 <button
                   key={row.id}
                   type="button"
-                  className="breakdown-row breakdown-row-click"
+                  className="event-breakdown-card"
                   onClick={() => {
                     setShowEventsBreakdown(false);
                     navigate(`/evento/${row.id}`);
                   }}
                 >
-                  <span>
-                    {row.name}
-                    <span className="breakdown-sub">
+                  <div className="event-breakdown-head">
+                    <span className="event-breakdown-name">{row.name}</span>
+                    <span className="event-breakdown-date">
                       {formatDateRange(row.date, row.endDate)}
                     </span>
-                  </span>
-                  <strong>
-                    {row.count}{" "}
-                    <span className="breakdown-unit">
-                      {row.count === 1 ? "pedido" : "pedidos"}
-                    </span>
-                  </strong>
+                  </div>
+                  <div className="event-breakdown-stats">
+                    <div className="event-breakdown-stat event-breakdown-stat-main">
+                      <span className="event-breakdown-stat-value">
+                        {row.bowls}
+                      </span>
+                      <span className="event-breakdown-stat-label">Bowls</span>
+                    </div>
+                    <div className="event-breakdown-stat">
+                      <span className="event-breakdown-stat-value">
+                        {row.drinks}
+                      </span>
+                      <span className="event-breakdown-stat-label">
+                        Bebidas
+                      </span>
+                    </div>
+                    <div className="event-breakdown-stat">
+                      <span className="event-breakdown-stat-value">
+                        {row.cafes}
+                      </span>
+                      <span className="event-breakdown-stat-label">Cafés</span>
+                    </div>
+                    <div className="event-breakdown-stat">
+                      <span className="event-breakdown-stat-value">
+                        {row.count}
+                      </span>
+                      <span className="event-breakdown-stat-label">
+                        Pedidos
+                      </span>
+                    </div>
+                  </div>
                 </button>
               ))
             )}
-          </div>
-          <div className="breakdown-row breakdown-total">
-            <span>Total pedidos</span>
-            <strong>{homeKpis.totalOrders}</strong>
           </div>
           <div className="modal-actions">
             <button
