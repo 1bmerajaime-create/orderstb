@@ -454,12 +454,6 @@ export function HomePage() {
                   Toppings
                 </button>
                 <button
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setCatalogModal({ type: "topping" })}
-                >
-                  <Plus size={16} /> Añadir topping
-                </button>
-                <button
                   className="btn btn-ghost btn-sm"
                   onClick={() => setCatalogModal({ type: "recipes-list" })}
                 >
@@ -887,7 +881,7 @@ export function HomePage() {
       {catalogModal?.type === "topping" && (
         <ToppingFormModal
           materials={data.materials}
-          onClose={() => setCatalogModal(null)}
+          onClose={() => setCatalogModal({ type: "toppings-list" })}
           onSave={async (payload) => {
             await addMaterial(payload);
             setCatalogModal({ type: "toppings-list" });
