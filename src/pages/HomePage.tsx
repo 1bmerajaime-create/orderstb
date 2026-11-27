@@ -28,7 +28,7 @@ import {
   UNIT_SIZE,
 } from "../lib/productSizes";
 import { compressImageFile, productImageUrl } from "../lib/productImages";
-import { FRUITS, SOFT_TOPPINGS } from "../lib/bowl";
+import { toppingKind, WHEY, type ToppingKind } from "../lib/bowl";
 import type {
   BowlSize,
   DiscountType,
@@ -48,6 +48,8 @@ type EventModalState =
   | { mode: "new"; date?: string; endDate?: string }
   | null;
 type CatalogModal =
+  | { type: "toppings-list" }
+  | { type: "topping" }
   | { type: "recipes-list" }
   | { type: "sizes-list" }
   | { type: "recipe"; initial: ProductRecipe | null; fromList?: boolean }
@@ -447,6 +449,18 @@ export function HomePage() {
               <div className="catalog-actions">
                 <button
                   className="btn btn-ghost btn-sm"
+                  onClick={() => setCatalogModal({ type: "toppings-list" })}
+                >
+                  Toppings
+                </button>
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setCatalogModal({ type: "topping" })}
+                >
+                  <Plus size={16} /> Añadir topping
+                </button>
+                <button
+                  className="btn btn-ghost btn-sm"
                   onClick={() => setCatalogModal({ type: "recipes-list" })}
                 >
                   Productos
@@ -843,6 +857,40 @@ export function HomePage() {
             ) {
               await deleteRecipe(recipe.id);
             }
+          }}
+        />
+      )}
+
+      {catalogModal?.type === "toppings-list" && (
+        <Modal title="Toppings" onClose={() => setCatalogModal(null)}>
+          <p className="muted-note" style={{ marginBottom: "1rem" }}>
+            Disponibles en «Crea tu açaí» y al cambiar los toppings de cualquier bowl.
+            Puedes incluirlos en una receta desde Productos.
+          </p>
+          <div className="catalog-list">
+            {data.materials.filter((m) => m.kind !== "otro").map((material) => (
+              <div key={material.id} className="catalog-list-row">
+                <strong>{material.name}</strong>
+                <span className="catalog-list-meta">{materialKindLabel(material.kind)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary"
+              onClick={() => setCatalogModal({ type: "topping" })}>
+              <Plus size={16} /> Añadir topping
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {catalogModal?.type === "topping" && (
+        <ToppingFormModal
+          materials={data.materials}
+          onClose={() => setCatalogModal(null)}
+          onSave={async (payload) => {
+            await addMaterial(payload);
+            setCatalogModal({ type: "toppings-list" });
           }}
         />
       )}
@@ -1347,47 +1395,13 @@ function RecipeFormModal({
   const previewImage = productImageUrl(initial?.id, name, imageUrl || undefined);
 
   const ingredientGroups = useMemo(() => {
-    const usable = materials.filter((m) => {
-      const kindValue = m.kind as string;
-      return (
-        kindValue === "fruta" ||
-        kindValue === "topping_duro" ||
-        kindValue === "topping_blando" ||
-        kindValue === "topping"
-      );
-    });
-
-    const fruits = usable
-      .filter(
-        (m) =>
-          m.kind === "fruta" ||
-          (FRUITS as readonly string[]).includes(m.name),
-      )
+    const group = (kind: ToppingKind) => materials
+      .filter((material) => toppingKind(material.name, materials) === kind)
       .sort((a, b) => a.name.localeCompare(b.name, "es"));
-
-    const soft = usable
-      .filter(
-        (m) =>
-          (m.kind as string) === "topping_blando" ||
-          (SOFT_TOPPINGS as readonly string[]).includes(m.name),
-      )
-      .filter((m) => !fruits.some((f) => f.id === m.id))
-      .sort((a, b) => a.name.localeCompare(b.name, "es"));
-
-    const hard = usable
-      .filter(
-        (m) =>
-          !fruits.some((f) => f.id === m.id) &&
-          !soft.some((s) => s.id === m.id),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name, "es"));
-
-    return {
-      fruits,
-      hard,
-      soft,
-      total: fruits.length + hard.length + soft.length,
-    };
+    const fruits = group("fruta");
+    const soft = group("topping_blando");
+    const hard = group("topping_duro");
+    return { fruits, hard, soft, total: fruits.length + hard.length + soft.length };
   }, [materials]);
 
   function toggle(itemName: string) {
@@ -1561,8 +1575,7 @@ function RecipeFormModal({
             </div>
             {ingredientGroups.total === 0 && (
               <p className="muted-note">
-                No hay materias de tipo fruta o topping. Añádelas en Materia
-                prima.
+                No hay toppings. Añádelos desde el catálogo.
               </p>
             )}
           </div>
@@ -1810,6 +1823,75 @@ function LineFormModal({
             disabled={!recipeId || !sizeId}
           >
             Guardar
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ToppingFormModal({
+  materials,
+  onClose,
+  onSave,
+}: {
+  materials: Material[];
+  onClose: () => void;
+  onSave: (payload: Omit<Material, "id">) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ToppingKind>("fruta");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const normalize = (value: string) => value.trim().toLocaleLowerCase("es")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const duplicate = materials.some((material) => normalize(material.name) === normalize(name));
+  const reserved = ["Açaí", "Açaí base", WHEY].some((value) => normalize(value) === normalize(name));
+
+  return (
+    <Modal title="Añadir topping" onClose={onClose}>
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        if (!name.trim() || duplicate || reserved || saving) return;
+        setSaving(true);
+        setError("");
+        try {
+          await onSave({ name: name.trim(), kind, price: 0, unit: "kg" });
+        } catch {
+          setError("No se pudo guardar el topping. Vuelve a intentarlo.");
+          setSaving(false);
+        }
+      }}>
+        <div className="field">
+          <label htmlFor="topping-name">Nombre</label>
+          <input id="topping-name" value={name} required autoFocus disabled={saving}
+            placeholder="Por ejemplo, Kiwi" onChange={(event) => setName(event.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="topping-kind">Tipo de topping</label>
+          <select id="topping-kind" className="product-size-select" value={kind} disabled={saving}
+            onChange={(event) => setKind(event.target.value as ToppingKind)}>
+            <option value="fruta">Fruta</option>
+            <option value="topping_blando">Blando</option>
+            <option value="topping_duro">Duro</option>
+          </select>
+        </div>
+        <p className="muted-note">
+          Aparecerá automáticamente como opción en «Crea tu açaí» y podrás elegirlo
+          al cambiar los toppings de los demás açaís. Para incluirlo por defecto
+          en otra receta, edita el producto y selecciónalo como ingrediente base.
+        </p>
+        {(duplicate || reserved || error) && (
+          <p className="builder-status" role="alert">
+            {duplicate ? "Ya existe un ingrediente con este nombre." : reserved
+              ? "Este nombre está reservado para la base o los extras." : error}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
+          <button type="submit" className="btn btn-primary"
+            disabled={!name.trim() || duplicate || reserved || saving}>
+            {saving ? "Guardando…" : "Guardar topping"}
           </button>
         </div>
       </form>

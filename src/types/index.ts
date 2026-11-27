@@ -113,6 +113,8 @@ export interface OrderLine {
   promotionName?: string;
   /** Foto de los ingredientes elegidos en el momento de crear el pedido. */
   ingredients?: string[];
+  /** Tipo de cada topping al guardar el pedido, aunque el catálogo cambie. */
+  toppingKinds?: Record<string, Exclude<MaterialKind, 'otro'>>;
   /** La receta preestablecida se modificó para este bowl. */
   customized?: boolean;
   /** Tamaño del bowl en ml (350 o 500). */

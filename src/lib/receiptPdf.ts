@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import logoHorizontalUrl from '../assets/logo-horizontal.png';
-import { parseRecipe, WHEY } from './bowl';
+import { parseOrderLine, WHEY } from './bowl';
 import { lineGrossUnit, lineTotal, receiptTotals, FROM_EMAIL } from './receipt';
 import { IVA_RATE } from './utils';
 import type { Order, OrderLine } from '../types';
@@ -215,7 +215,7 @@ function drawBowl(
   let y = startY;
   const total = lineTotal(line);
   const ingredients = line.ingredients || [];
-  const config = parseRecipe(ingredients);
+  const config = parseOrderLine(line);
   const base =
     ingredients.find((item) => /a[cç]a[ií]/i.test(item)) || 'Açaí';
   const grossUnit = lineGrossUnit(line);

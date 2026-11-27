@@ -9,7 +9,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from './ui';
-import { parseRecipe, WHEY } from '../lib/bowl';
+import { parseOrderLine, WHEY } from '../lib/bowl';
 import { ingredientVisual } from '../lib/ingredientVisuals';
 import {
   sendReceiptEmail,
@@ -27,15 +27,17 @@ import {
   ivaFromGross,
   netFromGross,
 } from '../lib/utils';
-import type { Order, OrderLine } from '../types';
+import type { Material, Order, OrderLine } from '../types';
 
 function isInProgressStatus(status: Order['status']) {
   return status === 'pendiente' || status === 'en_preparacion';
 }
 
-function compactPrepParts(line: OrderLine): { size: string; duro: string } {
-  const ingredients = line.ingredients?.length ? line.ingredients : [];
-  const config = parseRecipe(ingredients);
+function compactPrepParts(
+  line: OrderLine,
+  materials: Material[],
+): { size: string; duro: string } {
+  const config = parseOrderLine(line, materials);
   return {
     size: line.size ? `${line.size} ml` : line.productName,
     duro: config.solids.length > 0 ? config.solids.join(', ') : 'Sin duro',
@@ -111,7 +113,7 @@ export function OrderDetailModal({
                   </strong>
                   <ul className="prep-upcoming-bowls">
                     {next.lines.map((line, index) => {
-                      const parts = compactPrepParts(line);
+                      const parts = compactPrepParts(line, data.materials);
                       return (
                         <li key={`${line.productId}-${index}`}>
                           <span className="prep-upcoming-size">{parts.size}</span>
@@ -245,7 +247,8 @@ function BowlLineRow({
   const ingredients = line.ingredients?.length
     ? line.ingredients
     : fallbackIngredients;
-  const config = parseRecipe(ingredients);
+  const { data } = useStore();
+  const config = parseOrderLine(line, data.materials, ingredients);
   const base = ingredients.find((item) => /a[cç]a[ií]/i.test(item)) || 'Açaí';
   const baseValues = [base, ...(config.whey ? [WHEY] : [])];
   const isSimple =
@@ -590,7 +593,8 @@ export function TicketModal({
 
 function TicketBowlRow({ line, index }: { line: OrderLine; index: number }) {
   const ingredients = line.ingredients || [];
-  const config = parseRecipe(ingredients);
+  const { data } = useStore();
+  const config = parseOrderLine(line, data.materials, ingredients);
   const base =
     ingredients.find((item) => /a[cç]a[ií]/i.test(item)) || 'Açaí';
   const total = lineTotal(line);

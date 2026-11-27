@@ -7,11 +7,8 @@ import {
   FREE_FRUITS,
   FREE_SOFT,
   FREE_SOLID,
-  FRUITS,
   PISTACHIO,
   PISTACHIO_SURCHARGE,
-  SOLID_TOPPINGS,
-  SOFT_TOPPINGS,
   WHEY_PRICE,
   bowlGrossPrice,
   bowlIngredients,
@@ -20,6 +17,8 @@ import {
   isPaidExtra,
   lineDiscountAmount,
   parseRecipe,
+  parseOrderLine,
+  toppingOptions,
   toggleInList,
   type BowlConfig,
   type LineDiscountType,
@@ -41,6 +40,7 @@ import {
   variantsForSimpleProduct,
 } from '../lib/productSizes';
 import type {
+  Material,
   Order,
   OrderLine,
   PaymentMethod,
@@ -127,6 +127,11 @@ export function NewOrderPage() {
               ? [bowl.variant]
               : []
             : bowlIngredients(config),
+          toppingKinds: simple ? undefined : Object.fromEntries([
+            ...config.solids.map((name) => [name, 'topping_duro']),
+            ...config.softs.map((name) => [name, 'topping_blando']),
+            ...config.fruits.map((name) => [name, 'fruta']),
+          ]) as OrderLine['toppingKinds'],
           customized:
             !simple &&
             !isCustomProduct(bowl.productId) &&
@@ -162,13 +167,13 @@ export function NewOrderPage() {
   useEffect(() => {
     if (!editingOrder || loadedEditId === editingOrder.id) return;
     const drafts = editingOrder.lines.map((line) =>
-      draftFromOrderLine(line, resolvedProducts),
+      draftFromOrderLine(line, resolvedProducts, data.materials),
     );
     setCustomerName(editingOrder.customerName || '');
     setPaymentMethod(editingOrder.paymentMethod || 'tarjeta');
     setBowls(drafts);
     setLoadedEditId(editingOrder.id);
-  }, [editingOrder, loadedEditId, resolvedProducts]);
+  }, [editingOrder, loadedEditId, resolvedProducts, data.materials]);
 
   if (!event) return <Navigate to="/" replace />;
   if (editingOrderId && syncReady && !editingOrder) {
@@ -194,7 +199,7 @@ export function NewOrderPage() {
       ? { solids: [], softs: [], fruits: [], whey: false }
       : isCustomProduct(product)
         ? { solids: [], softs: [], fruits: [], whey: false }
-        : parseRecipe(product.ingredients);
+        : parseRecipe(product.ingredients, data.materials);
     return {
       id: uid('bowl'),
       productId: requireSizePick ? '' : product.id,
@@ -605,6 +610,7 @@ export function NewOrderPage() {
             (p) => p.name === draft.bowl.productName,
           )}
           promotions={bowlPromotions}
+          materials={data.materials}
           confirmLabel={draft.mode === 'new' ? 'Añadir al pedido' : 'Guardar'}
           canDelete={draft.mode === 'edit'}
           onChange={updateDraft}
@@ -713,6 +719,7 @@ function BowlConfigModal({
   bowl,
   variants,
   promotions,
+  materials,
   onChange,
   onConfirm,
   onCancel,
@@ -723,6 +730,7 @@ function BowlConfigModal({
   bowl: DraftBowl;
   variants: ResolvedProduct[];
   promotions: Promotion[];
+  materials: Material[];
   onChange: (patch: Partial<DraftBowl>) => void;
   onConfirm: () => void;
   onCancel: () => void;
@@ -736,6 +744,7 @@ function BowlConfigModal({
     fruits: bowl.fruits,
     whey: bowl.whey,
   };
+  const options = toppingOptions(materials);
   const sizeSelected = bowl.kind === 'simple' || bowl.size > 0;
   const gross = bowlGrossPrice(bowl.basePrice, config);
   const discount = lineDiscountAmount(
@@ -875,7 +884,7 @@ function BowlConfigModal({
         variant="duro"
         title="Toppings duros"
         hint={`Incluye ${FREE_SOLID} gratis. Cada uno extra +1 €.`}
-        options={[...SOLID_TOPPINGS]}
+        options={[...new Set([...options.solids, ...bowl.solids])]}
         selected={bowl.solids}
         maxFree={FREE_SOLID}
         onToggle={(option) =>
@@ -887,7 +896,7 @@ function BowlConfigModal({
         variant="blando"
         title="Toppings blandos"
         hint={`Incluye ${FREE_SOFT} gratis. Extra +1 €. Pistacho +1 €.`}
-        options={[...SOFT_TOPPINGS]}
+        options={[...new Set([...options.softs, ...bowl.softs])]}
         selected={bowl.softs}
         maxFree={FREE_SOFT}
         onToggle={(option) =>
@@ -902,7 +911,7 @@ function BowlConfigModal({
         variant="fruta"
         title="Frutas"
         hint={`Incluye ${FREE_FRUITS} gratis. Cada una extra +1 €.`}
-        options={[...FRUITS]}
+        options={[...new Set([...options.fruits, ...bowl.fruits])]}
         selected={bowl.fruits}
         maxFree={FREE_FRUITS}
         onToggle={(option) =>
@@ -1096,6 +1105,7 @@ function isCustomized(bowl: DraftBowl): boolean {
 function draftFromOrderLine(
   line: OrderLine,
   products: ResolvedProduct[],
+  materials: Material[],
 ): DraftBowl {
   const matched =
     products.find((p) => p.id === line.productId) ||
@@ -1105,7 +1115,7 @@ function draftFromOrderLine(
     ((!line.ingredients || line.ingredients.length === 0) && !line.size);
   const recipe = simple
     ? { solids: [], softs: [], fruits: [], whey: false }
-    : parseRecipe(line.ingredients || matched?.ingredients || []);
+    : parseOrderLine(line, materials, matched?.ingredients || []);
   const size = simple
     ? 0
     : line.size || (matched ? productSizeMl(matched) : DEFAULT_BOWL_SIZE);

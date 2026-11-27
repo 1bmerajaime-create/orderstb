@@ -1,3 +1,5 @@
+import type { Material, MaterialKind, OrderLine } from '../types';
+
 export const SOLID_TOPPINGS = [
   'Granola',
   'Almendra crocanti',
@@ -51,22 +53,46 @@ export interface BowlConfig {
   whey: boolean;
 }
 
-export function parseRecipe(ingredients: string[]): BowlConfig {
-  const solids = ingredients.filter((item) =>
-    (SOLID_TOPPINGS as readonly string[]).includes(item),
-  );
-  const softs = ingredients.filter((item) =>
-    (SOFT_TOPPINGS as readonly string[]).includes(item),
-  );
-  const fruits = ingredients.filter((item) =>
-    (FRUITS as readonly string[]).includes(item),
-  );
+export type ToppingKind = Exclude<MaterialKind, 'otro'>;
+
+export function toppingKind(name: string, materials: Material[] = []): ToppingKind | undefined {
+  const material = materials.find((item) => item.name === name);
+  if (material) return material.kind === 'otro' ? undefined : material.kind;
+  if ((SOLID_TOPPINGS as readonly string[]).includes(name)) return 'topping_duro';
+  if ((SOFT_TOPPINGS as readonly string[]).includes(name)) return 'topping_blando';
+  if ((FRUITS as readonly string[]).includes(name)) return 'fruta';
+  return undefined;
+}
+
+/** Opciones del catálogo, con compatibilidad para los ingredientes originales. */
+export function toppingOptions(materials: Material[]): Omit<BowlConfig, 'whey'> {
+  const names = [...new Set([
+    ...SOLID_TOPPINGS, ...SOFT_TOPPINGS, ...FRUITS,
+    ...materials.map((material) => material.name),
+  ])];
   return {
-    solids,
-    softs,
-    fruits,
+    solids: names.filter((name) => toppingKind(name, materials) === 'topping_duro'),
+    softs: names.filter((name) => toppingKind(name, materials) === 'topping_blando'),
+    fruits: names.filter((name) => toppingKind(name, materials) === 'fruta'),
+  };
+}
+
+export function parseRecipe(
+  ingredients: string[],
+  materials: Material[] = [],
+  kinds: Partial<Record<string, ToppingKind>> = {},
+): BowlConfig {
+  const kind = (name: string) => kinds[name] || toppingKind(name, materials);
+  return {
+    solids: ingredients.filter((name) => kind(name) === 'topping_duro'),
+    softs: ingredients.filter((name) => kind(name) === 'topping_blando'),
+    fruits: ingredients.filter((name) => kind(name) === 'fruta'),
     whey: ingredients.includes(WHEY),
   };
+}
+
+export function parseOrderLine(line: OrderLine, materials: Material[] = [], fallback: string[] = []): BowlConfig {
+  return parseRecipe(line.ingredients?.length ? line.ingredients : fallback, materials, line.toppingKinds);
 }
 
 export function bowlIngredients(config: BowlConfig): string[] {

@@ -1,4 +1,4 @@
-import { parseRecipe, WHEY } from './bowl';
+import { parseOrderLine, WHEY } from './bowl';
 import { IVA_RATE, formatEUR, ivaFromGross, netFromGross, round2 } from './utils';
 import type { Order, OrderLine } from '../types';
 
@@ -88,7 +88,7 @@ function formatLine(line: OrderLine, index: number): string {
   const grossUnit = lineGrossUnit(line);
   const total = lineTotal(line);
   const ingredients = line.ingredients || [];
-  const config = parseRecipe(ingredients);
+  const config = parseOrderLine(line);
   const base =
     ingredients.find((item) => /a[cç]a[ií]/i.test(item)) || 'Açaí';
 
