@@ -5,18 +5,15 @@ import { TicketModal } from '../components/OrderDetailModal';
 import { Modal } from '../components/ui';
 import {
   EXTRA_SOLID_TOPPINGS,
+  FREE_INGREDIENTS,
+  toppingCount,
+  toppingFee,
   isExtraSolid,
-  FREE_FRUITS,
-  FREE_SOFT,
-  FREE_SOLID,
-  PISTACHIO,
-  PISTACHIO_SURCHARGE,
   WHEY_PRICE,
   bowlGrossPrice,
   bowlIngredients,
   bowlNetPrice,
   isCustomProduct,
-  isPaidExtra,
   lineDiscountAmount,
   parseRecipe,
   parseOrderLine,
@@ -882,12 +879,22 @@ function BowlConfigModal({
         </div>
       </div>
 
+      <div className="builder-section-head" aria-live="polite">
+        <strong>Ingredientes</strong>
+        <span className="builder-section-count">
+          {toppingCount(config)}/{FREE_INGREDIENTS}
+          {toppingCount(config) > FREE_INGREDIENTS
+            ? ` · +${toppingCount(config) - FREE_INGREDIENTS} extra`
+            : ' incluidos'}
+        </span>
+      </div>
+
       <ToppingSection
         variant="duro"
         title="Toppings duros"
         options={[...new Set([...options.solids, ...bowl.solids])].filter((name) => !isExtraSolid(name))}
         selected={bowl.solids.filter((name) => !isExtraSolid(name))}
-        maxFree={FREE_SOLID}
+        optionFee={(name) => toppingFee(config, 'solids', name)}
         onToggle={(option) =>
           onChange({ solids: toggleInList(bowl.solids, option) })
         }
@@ -898,13 +905,10 @@ function BowlConfigModal({
         title="Toppings blandos"
         options={[...new Set([...options.softs, ...bowl.softs])]}
         selected={bowl.softs}
-        maxFree={FREE_SOFT}
         onToggle={(option) =>
           onChange({ softs: toggleInList(bowl.softs, option) })
         }
-        optionFee={(option, paid) =>
-          option === PISTACHIO ? PISTACHIO_SURCHARGE : paid ? 1 : 0
-        }
+        optionFee={(name) => toppingFee(config, 'softs', name)}
       />
 
       <ToppingSection
@@ -912,7 +916,7 @@ function BowlConfigModal({
         title="Frutas"
         options={[...new Set([...options.fruits, ...bowl.fruits])]}
         selected={bowl.fruits}
-        maxFree={FREE_FRUITS}
+        optionFee={(name) => toppingFee(config, 'fruits', name)}
         onToggle={(option) =>
           onChange({ fruits: toggleInList(bowl.fruits, option) })
         }
@@ -927,6 +931,7 @@ function BowlConfigModal({
           <div className="builder-options">
             {EXTRA_SOLID_TOPPINGS.filter((name) => options.solids.includes(name) || bowl.solids.includes(name)).map((name) => {
               const active = bowl.solids.includes(name);
+              const fee = toppingFee(config, 'solids', name);
               return (
                 <button key={name} type="button"
                   className={`builder-option builder-option-extra${active ? ' active' : ''}`}
@@ -934,7 +939,9 @@ function BowlConfigModal({
                   onClick={() => onChange({ solids: toggleInList(bowl.solids, name) })}>
                   <span className="builder-option-extra-text">
                     <span>{name}</span>
-                    <span className="builder-option-price">+1 €</span>
+                    <span className="builder-option-price">
+                      {fee > 0 ? `+${formatEUR(fee)}` : 'Incluido'}
+                    </span>
                   </span>
                 </button>
               );
@@ -1016,7 +1023,6 @@ function ToppingSection({
   title,
   options,
   selected,
-  maxFree,
   onToggle,
   optionFee,
 }: {
@@ -1024,31 +1030,22 @@ function ToppingSection({
   title: string;
   options: string[];
   selected: string[];
-  maxFree: number;
   onToggle: (option: string) => void;
-  /** Importe extra a mostrar (p. ej. pistacho + extra de cupo). */
-  optionFee?: (option: string, paidExtra: boolean) => number;
+  optionFee: (option: string) => number;
 }) {
-  const freeUsed = Math.min(selected.length, maxFree);
-  const extras = Math.max(0, selected.length - maxFree);
   return (
     <div className={`builder-section builder-section-${variant}`}>
       <div className="builder-section-head">
         <div>
           <strong>{title}</strong>
         </div>
-        <span className="builder-section-count">
-          {freeUsed}/{maxFree}
-          {extras > 0 ? ` · +${extras} extra` : ''}
-        </span>
+
       </div>
       <div className="builder-options">
         {options.map((option) => {
           const active = selected.includes(option);
-          const paid = active && isPaidExtra(selected, option, maxFree);
-          const fee =
-            optionFee?.(option, paid) ?? (paid ? 1 : 0);
-          const showPaidStyle = option === PISTACHIO ? false : paid;
+          const fee = optionFee(option);
+          const showPaidStyle = active && fee > 0;
           return (
             <button
               key={option}

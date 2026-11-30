@@ -43,9 +43,7 @@ export function isCustomProduct(
   );
 }
 
-export const FREE_SOLID = 1;
-export const FREE_SOFT = 1;
-export const FREE_FRUITS = 2;
+export const FREE_INGREDIENTS = 4;
 export const EXTRA_TOPPING_PRICE = 1;
 export const PISTACHIO_SURCHARGE = 1;
 export const WHEY_PRICE = 1.5;
@@ -111,13 +109,23 @@ export function bowlIngredients(config: BowlConfig): string[] {
   ];
 }
 
+/** La base de açaí y la proteína no consumen el cupo de ingredientes. */
+export function toppingCount(config: BowlConfig): number {
+  return config.solids.length + config.softs.length + config.fruits.length;
+}
+
 export function extraToppingsCount(config: BowlConfig): number {
-  return (
-    config.solids.filter(isExtraSolid).length +
-    Math.max(0, config.solids.filter((name) => !isExtraSolid(name)).length - FREE_SOLID) +
-    Math.max(0, config.softs.length - FREE_SOFT) +
-    Math.max(0, config.fruits.length - FREE_FRUITS)
-  );
+  return Math.max(0, toppingCount(config) - FREE_INGREDIENTS);
+}
+
+/** Coste de añadir una opción o ahorro al quitar una opción seleccionada. */
+export function toppingFee(
+  config: BowlConfig,
+  group: 'solids' | 'softs' | 'fruits',
+  name: string,
+): number {
+  const next = { ...config, [group]: toggleInList(config[group], name) };
+  return Math.round(Math.abs(bowlSurcharges(next).total - bowlSurcharges(config).total) * 100) / 100;
 }
 
 export function bowlSurcharges(config: BowlConfig): {
@@ -171,14 +179,4 @@ export function isBowlComplete(_config: BowlConfig): boolean {
 export function toggleInList(list: string[], option: string): string[] {
   if (list.includes(option)) return list.filter((item) => item !== option);
   return [...list, option];
-}
-
-/** Indica si una opción seleccionada está fuera del cupo gratuito (es extra de pago). */
-export function isPaidExtra(
-  list: string[],
-  option: string,
-  maxFree: number,
-): boolean {
-  const index = list.indexOf(option);
-  return index >= maxFree;
 }
