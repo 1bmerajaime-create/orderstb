@@ -9,7 +9,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from './ui';
-import { parseOrderLine, WHEY } from '../lib/bowl';
+import { isExtraSolid, parseOrderLine, WHEY } from '../lib/bowl';
 import { ingredientVisual } from '../lib/ingredientVisuals';
 import {
   sendReceiptEmail,
@@ -40,7 +40,7 @@ function compactPrepParts(
   const config = parseOrderLine(line, materials);
   return {
     size: line.size ? `${line.size} ml` : line.productName,
-    duro: config.solids.length > 0 ? config.solids.join(', ') : 'Sin duro',
+    duro: config.solids.filter((name) => !isExtraSolid(name)).join(', ') || 'Sin duro',
   };
 }
 
@@ -250,7 +250,8 @@ function BowlLineRow({
   const { data } = useStore();
   const config = parseOrderLine(line, data.materials, ingredients);
   const base = ingredients.find((item) => /a[cç]a[ií]/i.test(item)) || 'Açaí';
-  const baseValues = [base, ...(config.whey ? [WHEY] : [])];
+  const baseValues = [base, ...(!visual && config.whey ? [WHEY] : [])];
+  const extraValues = [...config.solids.filter(isExtraSolid), ...(config.whey ? [WHEY] : [])];
   const isSimple =
     !ingredients.length ||
     (!/a[cç]a[ií]/i.test(ingredients.join(' ')) &&
@@ -270,7 +271,7 @@ function BowlLineRow({
           <span className="customized-badge">Modificado</span>
         )}
       </div>
-      <div className="bowl-table-sections">
+      <div className={`bowl-table-sections${visual && extraValues.length ? ' has-extras' : ''}`}>
         {isSimple ? (
           !visual ? (
             <div className="bowl-breakdown-col">
@@ -306,7 +307,7 @@ function BowlLineRow({
             <ChipCell
               kind="duro"
               label="Duro"
-              values={config.solids}
+              values={visual ? config.solids.filter((name) => !isExtraSolid(name)) : config.solids}
               visual={visual}
             />
             <ChipCell
@@ -321,6 +322,9 @@ function BowlLineRow({
               values={config.softs}
               visual={visual}
             />
+            {visual && extraValues.length > 0 && (
+              <ChipCell kind="extra" label="Extras" values={extraValues} visual />
+            )}
           </>
         )}
       </div>

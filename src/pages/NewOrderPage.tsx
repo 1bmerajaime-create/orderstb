@@ -4,6 +4,8 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { TicketModal } from '../components/OrderDetailModal';
 import { Modal } from '../components/ui';
 import {
+  EXTRA_SOLID_TOPPINGS,
+  isExtraSolid,
   FREE_FRUITS,
   FREE_SOFT,
   FREE_SOLID,
@@ -884,7 +886,7 @@ function BowlConfigModal({
         variant="duro"
         title="Toppings duros"
         hint={`Incluye ${FREE_SOLID} gratis. Cada uno extra +1 €.`}
-        options={[...new Set([...options.solids, ...bowl.solids])]}
+        options={[...new Set([...options.solids, ...bowl.solids])].filter((name) => !isExtraSolid(name))}
         selected={bowl.solids}
         maxFree={FREE_SOLID}
         onToggle={(option) =>
@@ -925,7 +927,23 @@ function BowlConfigModal({
             <strong>Extras</strong>
             <span>Opcional</span>
           </div>
+          <p className="muted-note">Coco y Choco chips cuentan dentro del cupo de toppings duros.</p>
           <div className="builder-options">
+            {EXTRA_SOLID_TOPPINGS.filter((name) => options.solids.includes(name) || bowl.solids.includes(name)).map((name) => {
+              const active = bowl.solids.includes(name);
+              const paid = active && isPaidExtra(bowl.solids, name, FREE_SOLID);
+              return (
+                <button key={name} type="button"
+                  className={`builder-option builder-option-extra${active ? ' active' : ''}${paid ? ' paid-extra' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => onChange({ solids: toggleInList(bowl.solids, name) })}>
+                  <span className="builder-option-extra-text">
+                    <span>{name}</span>
+                    {paid && <span className="builder-option-price">+1 €</span>}
+                  </span>
+                </button>
+              );
+            })}
             <button
               type="button"
               className={`builder-option builder-option-extra${bowl.whey ? ' active' : ''}`}
@@ -1044,6 +1062,7 @@ function ToppingSection({
               key={option}
               type="button"
               className={`builder-option${active ? ' active' : ''}${showPaidStyle ? ' paid-extra' : ''}`}
+              aria-pressed={active}
               onClick={() => onToggle(option)}
             >
               {option}

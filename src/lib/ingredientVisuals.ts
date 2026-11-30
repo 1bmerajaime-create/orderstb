@@ -1,3 +1,5 @@
+import dulceDeLecheImg from '../assets/toppings/dulce-de-leche.svg';
+import biscoffImg from '../assets/toppings/biscoff.svg';
 import acaiImg from '../assets/toppings/acai.png';
 import almendraImg from '../assets/toppings/almendra.png';
 import arandanosImg from '../assets/toppings/arandanos.png';
@@ -18,6 +20,10 @@ import wheyImg from '../assets/toppings/whey.png';
 /** Foto por ingrediente para la vista de pedido en progreso. */
 const BY_NAME: Record<string, string> = {
   acai: acaiImg,
+  'dulce de leche': dulceDeLecheImg,
+  biscoff: biscoffImg,
+  'salsa biscoff': biscoffImg,
+  'salsa de biscoff': biscoffImg,
   granola: granolaImg,
   'almendra crocanti': almendraImg,
   lotus: lotusImg,

@@ -9,6 +9,12 @@ export const SOLID_TOPPINGS = [
   'Choco chips',
 ] as const;
 
+export const EXTRA_SOLID_TOPPINGS = ['Coco rallado', 'Choco chips'] as const;
+
+export function isExtraSolid(name: string): boolean {
+  return (EXTRA_SOLID_TOPPINGS as readonly string[]).includes(name);
+}
+
 export const SOFT_TOPPINGS = [
   'Crema de cacahuete',
   'Miel',

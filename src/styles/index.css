@@ -3192,7 +3192,7 @@ tbody tr.row-clickable:hover td {
 
 .bowl-table-prep .bowl-table-sections {
   gap: 0.75rem 0.85rem;
-  /* 4 columnas fijas: Base (+ proteína) · Duro · Fruta · Blando */
+  /* Base · Duro · Fruta · Blando; los extras se añaden al final. */
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -4257,4 +4257,35 @@ a.kpi {
 .mini-cal-day.selected {
   background: var(--gradient-btn);
   color: white;
+}
+
+/* Objetivos táctiles amplios para configurar toppings. */
+.bowl-modal .builder-options {
+  gap: 0.7rem;
+}
+
+.bowl-modal .builder-option {
+  min-height: 56px;
+  padding: 0.95rem 1.15rem;
+  font-size: 1rem;
+  line-height: 1.35;
+  touch-action: manipulation;
+}
+
+.bowl-modal .builder-option:focus-visible {
+  outline: 3px solid var(--lavender-bright);
+  outline-offset: 3px;
+}
+
+.bowl-table-prep .bowl-table-sections.has-extras {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 699px) {
+  .bowl-table-prep .bowl-table-sections.has-extras {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bowl-table-sections.has-extras .bowl-breakdown-extra {
+    grid-column: 1 / -1;
+  }
 }
