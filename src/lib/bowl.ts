@@ -113,7 +113,8 @@ export function bowlIngredients(config: BowlConfig): string[] {
 
 export function extraToppingsCount(config: BowlConfig): number {
   return (
-    Math.max(0, config.solids.length - FREE_SOLID) +
+    config.solids.filter(isExtraSolid).length +
+    Math.max(0, config.solids.filter((name) => !isExtraSolid(name)).length - FREE_SOLID) +
     Math.max(0, config.softs.length - FREE_SOFT) +
     Math.max(0, config.fruits.length - FREE_FRUITS)
   );

@@ -885,9 +885,8 @@ function BowlConfigModal({
       <ToppingSection
         variant="duro"
         title="Toppings duros"
-        hint={`Incluye ${FREE_SOLID} gratis. Cada uno extra +1 €.`}
         options={[...new Set([...options.solids, ...bowl.solids])].filter((name) => !isExtraSolid(name))}
-        selected={bowl.solids}
+        selected={bowl.solids.filter((name) => !isExtraSolid(name))}
         maxFree={FREE_SOLID}
         onToggle={(option) =>
           onChange({ solids: toggleInList(bowl.solids, option) })
@@ -897,7 +896,6 @@ function BowlConfigModal({
       <ToppingSection
         variant="blando"
         title="Toppings blandos"
-        hint={`Incluye ${FREE_SOFT} gratis. Extra +1 €. Pistacho +1 €.`}
         options={[...new Set([...options.softs, ...bowl.softs])]}
         selected={bowl.softs}
         maxFree={FREE_SOFT}
@@ -912,7 +910,6 @@ function BowlConfigModal({
       <ToppingSection
         variant="fruta"
         title="Frutas"
-        hint={`Incluye ${FREE_FRUITS} gratis. Cada una extra +1 €.`}
         options={[...new Set([...options.fruits, ...bowl.fruits])]}
         selected={bowl.fruits}
         maxFree={FREE_FRUITS}
@@ -927,19 +924,17 @@ function BowlConfigModal({
             <strong>Extras</strong>
             <span>Opcional</span>
           </div>
-          <p className="muted-note">Coco y Choco chips cuentan dentro del cupo de toppings duros.</p>
           <div className="builder-options">
             {EXTRA_SOLID_TOPPINGS.filter((name) => options.solids.includes(name) || bowl.solids.includes(name)).map((name) => {
               const active = bowl.solids.includes(name);
-              const paid = active && isPaidExtra(bowl.solids, name, FREE_SOLID);
               return (
                 <button key={name} type="button"
-                  className={`builder-option builder-option-extra${active ? ' active' : ''}${paid ? ' paid-extra' : ''}`}
+                  className={`builder-option builder-option-extra${active ? ' active' : ''}`}
                   aria-pressed={active}
                   onClick={() => onChange({ solids: toggleInList(bowl.solids, name) })}>
                   <span className="builder-option-extra-text">
                     <span>{name}</span>
-                    {paid && <span className="builder-option-price">+1 €</span>}
+                    <span className="builder-option-price">+1 €</span>
                   </span>
                 </button>
               );
@@ -1019,7 +1014,6 @@ function BowlConfigModal({
 function ToppingSection({
   variant,
   title,
-  hint,
   options,
   selected,
   maxFree,
@@ -1028,7 +1022,6 @@ function ToppingSection({
 }: {
   variant: 'duro' | 'blando' | 'fruta';
   title: string;
-  hint: string;
   options: string[];
   selected: string[];
   maxFree: number;
@@ -1043,7 +1036,6 @@ function ToppingSection({
       <div className="builder-section-head">
         <div>
           <strong>{title}</strong>
-          <span>{hint}</span>
         </div>
         <span className="builder-section-count">
           {freeUsed}/{maxFree}
