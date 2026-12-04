@@ -32,6 +32,10 @@ export interface Event {
   createdAt: string;
   /** Materia prima gastada en el evento */
   materialsUsed: EventMaterialUsed[];
+  /** Explicitly enable online orders within the event date range. */
+  onlineOrdersEnabled?: boolean;
+  onlineOpensAt?: number;
+  onlineClosesAt?: number;
 }
 
 /** Receta de producto (nombre + ingredientes). Sin precio ni tamaño. */

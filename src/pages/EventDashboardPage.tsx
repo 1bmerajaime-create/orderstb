@@ -33,6 +33,15 @@ const DAY_SERIES_COLORS = [
   "#818cf8",
 ];
 
+function madridMidnight(day: string): string {
+  const utc = new Date(`${day}T00:00:00Z`);
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', hourCycle: 'h23' }).format(utc));
+  return new Date(utc.getTime() - hour * 3600000).toISOString();
+}
+function dayAfter(day: string): string {
+  return new Date(new Date(`${day}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+}
+
 export function EventDashboardPage() {
   const { eventId } = useParams();
   const navigate = useNavigate();
@@ -47,6 +56,7 @@ export function EventDashboardPage() {
   const [endDate, setEndDate] = useState("");
   const [place, setPlace] = useState("");
   const [cost, setCost] = useState("");
+  const [onlineOrdersEnabled, setOnlineOrdersEnabled] = useState(false);
 
   const resolvedProducts = useMemo(
     () => resolveAllProducts(data.products, data.recipes, data.sizes),
@@ -55,6 +65,7 @@ export function EventDashboardPage() {
 
   useEffect(() => {
     if (!event) return;
+    setOnlineOrdersEnabled(event.onlineOrdersEnabled === true);
     setName(event.name);
     setDate(event.date);
     setEndDate(event.endDate || event.date);
@@ -136,16 +147,21 @@ export function EventDashboardPage() {
 
   if (!event || !kpis) return <Navigate to="/" replace />;
 
-  function saveEventDetails(e: FormEvent) {
+  async function saveEventDetails(e: FormEvent) {
     e.preventDefault();
     const start = date;
     const end = endDate && endDate >= start ? endDate : start;
-    updateEvent(event!.id, {
+    await updateEvent(event!.id, {
       name: name.trim(),
       date: start,
       endDate: end,
       place: place.trim(),
       cost: Number(cost) || 0,
+      onlineOrdersEnabled,
+      ...(start ? {
+        onlineOpensAt: new Date(madridMidnight(start)).getTime(),
+        onlineClosesAt: new Date(madridMidnight(dayAfter(end))).getTime(),
+      } : {}),
     });
     setEditing(false);
   }
@@ -233,6 +249,7 @@ export function EventDashboardPage() {
                   <label>Fecha inicio</label>
                   <input
                     type="date"
+                    required={onlineOrdersEnabled}
                     value={date}
                     onChange={(e) => {
                       const next = e.target.value;
@@ -261,6 +278,7 @@ export function EventDashboardPage() {
                   onChange={(e) => setCost(e.target.value)}
                 />
               </div>
+              <div className="field"><label style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}><input type="checkbox" style={{ width: 'auto' }} checked={onlineOrdersEnabled} onChange={(event) => setOnlineOrdersEnabled(event.target.checked)} /> Aceptar pedidos desde la web</label><p className="hint-note">Solo durante las fechas del evento. Desactívalo para pausar nuevos pedidos; los ya recibidos conservan su seguimiento.</p></div>
               <div className="modal-actions modal-actions-spread">
                 <button
                   type="button"
